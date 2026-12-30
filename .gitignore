@@ -1,0 +1,35 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Packaging artifacts
+*.egg-info/
+dist/
+build/
+
+# Local experiment outputs (small reproducible sample lives in examples/)
+results/
+
+# Secrets & local environment files
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.pfx
+credentials*.json
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "labflow"
+version = "0.1.0"
+description = "Standalone educational continuous-time laboratory sample batching simulator built with Mesa 4.0.0a4.dev."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "mesa==4.0.0a4.dev",
+  "numpy>=2.0",
+]
+
+[project.optional-dependencies]
+viz = [
+  "matplotlib>=3.9",
+  "solara>=1.65.2",
+  "websockets<14",
+  "altair>=5.4",
+  "starlette",
+  "ipython>=9.2.0",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["labflow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"labflow/app.py" = ["E402"]

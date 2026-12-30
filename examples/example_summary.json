@@ -1,0 +1,483 @@
+{
+  "description": "Compact reproducible example of LabFlow policy comparison (full 10-seed output: python -m labflow.experiments --output-dir results).",
+  "seeds": [
+    101,
+    202,
+    303,
+    404,
+    505,
+    606,
+    707,
+    808,
+    909,
+    1010
+  ],
+  "common_arrivals_verified": true,
+  "aggregation_note": "Summary metrics report the mean, sample std, min, and max of per-run values across seeds (e.g., mean of per-run P95 turnaround times, not a pooled percentile across all samples). Finite-horizon runs right-censor samples still waiting (excluded from wait stats) or still waiting/processing (excluded from turnaround stats).",
+  "summary": [
+    {
+      "policy_name": "A_small_batch",
+      "description": "2 analyzers, batch capacity 2, max batching delay 10 min",
+      "n_seeds": 10,
+      "all_conserved": true,
+      "config": {
+        "policy_name": "A_small_batch",
+        "description": "2 analyzers, batch capacity 2, max batching delay 10 min",
+        "arrival_rate": 0.2,
+        "n_analyzers": 2,
+        "batch_capacity": 2,
+        "processing_duration": 20.0,
+        "max_batching_delay": 10.0,
+        "simulation_duration": 480.0
+      },
+      "metrics": {
+        "total_arrivals": {
+          "mean": 91.7,
+          "std": 11.382735465021872,
+          "min": 76.0,
+          "max": 115.0,
+          "n": 10
+        },
+        "total_completed": {
+          "mean": 81.1,
+          "std": 6.806043066438988,
+          "min": 70.0,
+          "max": 92.0,
+          "n": 10
+        },
+        "waiting_count": {
+          "mean": 6.6,
+          "std": 5.4609726443393045,
+          "min": 0.0,
+          "max": 19.0,
+          "n": 10
+        },
+        "processing_count": {
+          "mean": 4.0,
+          "std": 0.0,
+          "min": 4.0,
+          "max": 4.0,
+          "n": 10
+        },
+        "mean_wait_time_min": {
+          "mean": 20.188880391258756,
+          "std": 15.426702422468518,
+          "min": 7.816362032468379,
+          "max": 62.04186892637267,
+          "n": 10
+        },
+        "median_wait_time_min": {
+          "mean": 18.605695881460864,
+          "std": 18.585055863686147,
+          "min": 5.789553389128969,
+          "max": 70.0978915422942,
+          "n": 10
+        },
+        "mean_turnaround_time_min": {
+          "mean": 39.685313600403134,
+          "std": 15.071824347715328,
+          "min": 27.4439695562212,
+          "max": 80.65624892560929,
+          "n": 10
+        },
+        "p95_turnaround_time_min": {
+          "mean": 62.322104750603934,
+          "std": 21.073466748218785,
+          "min": 37.47067575269547,
+          "max": 115.60754091411289,
+          "n": 10
+        },
+        "analyzer_utilization": {
+          "mean": 0.9040491666861564,
+          "std": 0.05224792731461371,
+          "min": 0.819264336095398,
+          "max": 0.9867205499625532,
+          "n": 10
+        },
+        "batch_fill_rate": {
+          "mean": 0.959577381181328,
+          "std": 0.03480073412920135,
+          "min": 0.8809523809523809,
+          "max": 1.0,
+          "n": 10
+        },
+        "max_queue_length": {
+          "mean": 10.7,
+          "std": 3.945461527713414,
+          "min": 6.0,
+          "max": 21.0,
+          "n": 10
+        },
+        "throughput_per_hour": {
+          "mean": 10.1375,
+          "std": 0.8507553833048735,
+          "min": 8.75,
+          "max": 11.5,
+          "n": 10
+        },
+        "batches_started": {
+          "mean": 44.3,
+          "std": 2.406010991015812,
+          "min": 40.0,
+          "max": 48.0,
+          "n": 10
+        },
+        "full_batches_started": {
+          "mean": 40.8,
+          "std": 4.661902329879224,
+          "min": 32.0,
+          "max": 48.0,
+          "n": 10
+        },
+        "timeout_batches_started": {
+          "mean": 3.5,
+          "std": 2.9533408577782247,
+          "min": 0.0,
+          "max": 10.0,
+          "n": 10
+        }
+      }
+    },
+    {
+      "policy_name": "B_larger_batch",
+      "description": "2 analyzers, batch capacity 4, max batching delay 30 min",
+      "n_seeds": 10,
+      "all_conserved": true,
+      "config": {
+        "policy_name": "B_larger_batch",
+        "description": "2 analyzers, batch capacity 4, max batching delay 30 min",
+        "arrival_rate": 0.2,
+        "n_analyzers": 2,
+        "batch_capacity": 4,
+        "processing_duration": 20.0,
+        "max_batching_delay": 30.0,
+        "simulation_duration": 480.0
+      },
+      "metrics": {
+        "total_arrivals": {
+          "mean": 91.7,
+          "std": 11.382735465021872,
+          "min": 76.0,
+          "max": 115.0,
+          "n": 10
+        },
+        "total_completed": {
+          "mean": 85.0,
+          "std": 10.252370999486466,
+          "min": 71.0,
+          "max": 106.0,
+          "n": 10
+        },
+        "waiting_count": {
+          "mean": 1.1,
+          "std": 1.1972189997378648,
+          "min": 0.0,
+          "max": 3.0,
+          "n": 10
+        },
+        "processing_count": {
+          "mean": 5.6,
+          "std": 2.7968235951204043,
+          "min": 0.0,
+          "max": 8.0,
+          "n": 10
+        },
+        "mean_wait_time_min": {
+          "mean": 8.105678741568623,
+          "std": 0.7263775937760931,
+          "min": 7.234962461673403,
+          "max": 9.431990937152463,
+          "n": 10
+        },
+        "median_wait_time_min": {
+          "mean": 6.256825040039257,
+          "std": 1.186329466414691,
+          "min": 4.697770378882069,
+          "max": 8.13821544020955,
+          "n": 10
+        },
+        "mean_turnaround_time_min": {
+          "mean": 28.16228385204234,
+          "std": 0.8043871584553512,
+          "min": 27.164043118117316,
+          "max": 29.829136380710136,
+          "n": 10
+        },
+        "p95_turnaround_time_min": {
+          "mean": 44.231844227272646,
+          "std": 3.0460271969022488,
+          "min": 39.53444115999549,
+          "max": 50.0,
+          "n": 10
+        },
+        "analyzer_utilization": {
+          "mean": 0.46714250396437473,
+          "std": 0.05794840394889048,
+          "min": 0.3905111621056554,
+          "max": 0.5917485597821636,
+          "n": 10
+        },
+        "batch_fill_rate": {
+          "mean": 0.9802537121174677,
+          "std": 0.018068674028455124,
+          "min": 0.9375,
+          "max": 1.0,
+          "n": 10
+        },
+        "max_queue_length": {
+          "mean": 4.9,
+          "std": 1.5951314818673867,
+          "min": 4.0,
+          "max": 9.0,
+          "n": 10
+        },
+        "throughput_per_hour": {
+          "mean": 10.625,
+          "std": 1.2815463749358083,
+          "min": 8.875,
+          "max": 13.25,
+          "n": 10
+        },
+        "batches_started": {
+          "mean": 23.1,
+          "std": 2.923088169119167,
+          "min": 19.0,
+          "max": 29.0,
+          "n": 10
+        },
+        "full_batches_started": {
+          "mean": 21.6,
+          "std": 3.5339622081862854,
+          "min": 15.0,
+          "max": 28.0,
+          "n": 10
+        },
+        "timeout_batches_started": {
+          "mean": 1.5,
+          "std": 1.509230856356236,
+          "min": 0.0,
+          "max": 5.0,
+          "n": 10
+        }
+      }
+    },
+    {
+      "policy_name": "C_increased_capacity",
+      "description": "3 analyzers, batch capacity 2, max batching delay 10 min",
+      "n_seeds": 10,
+      "all_conserved": true,
+      "config": {
+        "policy_name": "C_increased_capacity",
+        "description": "3 analyzers, batch capacity 2, max batching delay 10 min",
+        "arrival_rate": 0.2,
+        "n_analyzers": 3,
+        "batch_capacity": 2,
+        "processing_duration": 20.0,
+        "max_batching_delay": 10.0,
+        "simulation_duration": 480.0
+      },
+      "metrics": {
+        "total_arrivals": {
+          "mean": 91.7,
+          "std": 11.382735465021872,
+          "min": 76.0,
+          "max": 115.0,
+          "n": 10
+        },
+        "total_completed": {
+          "mean": 86.4,
+          "std": 10.511369505867867,
+          "min": 72.0,
+          "max": 109.0,
+          "n": 10
+        },
+        "waiting_count": {
+          "mean": 0.8,
+          "std": 0.7888106377466155,
+          "min": 0.0,
+          "max": 2.0,
+          "n": 10
+        },
+        "processing_count": {
+          "mean": 4.5,
+          "std": 1.35400640077266,
+          "min": 2.0,
+          "max": 6.0,
+          "n": 10
+        },
+        "mean_wait_time_min": {
+          "mean": 3.9321702455256555,
+          "std": 0.9757481222563137,
+          "min": 2.9117715897613765,
+          "max": 6.214994570551485,
+          "n": 10
+        },
+        "median_wait_time_min": {
+          "mean": 2.4215264416719227,
+          "std": 0.7734606095201066,
+          "min": 1.558080977905604,
+          "max": 4.031630036037484,
+          "n": 10
+        },
+        "mean_turnaround_time_min": {
+          "mean": 23.991802341793267,
+          "std": 1.0508358924955612,
+          "min": 22.887517269218662,
+          "max": 26.48145468846777,
+          "n": 10
+        },
+        "p95_turnaround_time_min": {
+          "mean": 32.11847153233524,
+          "std": 3.7979078113387073,
+          "min": 30.0,
+          "max": 41.53734140124857,
+          "n": 10
+        },
+        "analyzer_utilization": {
+          "mean": 0.6690274451225612,
+          "std": 0.06823004943958692,
+          "min": 0.5759264378732016,
+          "max": 0.816379324444521,
+          "n": 10
+        },
+        "batch_fill_rate": {
+          "mean": 0.9181959961718089,
+          "std": 0.03342055501475891,
+          "min": 0.8522727272727273,
+          "max": 0.96,
+          "n": 10
+        },
+        "max_queue_length": {
+          "mean": 5.2,
+          "std": 1.9321835661585918,
+          "min": 3.0,
+          "max": 9.0,
+          "n": 10
+        },
+        "throughput_per_hour": {
+          "mean": 10.8,
+          "std": 1.3139211882334834,
+          "min": 9.0,
+          "max": 13.625,
+          "n": 10
+        },
+        "batches_started": {
+          "mean": 49.4,
+          "std": 4.9035134795822115,
+          "min": 43.0,
+          "max": 60.0,
+          "n": 10
+        },
+        "full_batches_started": {
+          "mean": 41.5,
+          "std": 6.75359986311827,
+          "min": 31.0,
+          "max": 55.0,
+          "n": 10
+        },
+        "timeout_batches_started": {
+          "mean": 7.9,
+          "std": 2.8460498941515415,
+          "min": 4.0,
+          "max": 13.0,
+          "n": 10
+        }
+      }
+    }
+  ],
+  "sample_seed_runs": [
+    {
+      "seed": 101,
+      "policy_name": "A_small_batch",
+      "arrival_rate": 0.2,
+      "n_analyzers": 2,
+      "batch_capacity": 2,
+      "processing_duration": 20.0,
+      "max_batching_delay": 10.0,
+      "simulation_duration": 480.0,
+      "simulation_time_min": 480.0,
+      "total_arrivals": 79,
+      "total_completed": 73,
+      "waiting_count": 2,
+      "processing_count": 4,
+      "conservation_ok": true,
+      "samples_started": 77,
+      "mean_wait_time_min": 15.22279777542088,
+      "median_wait_time_min": 11.544628254048632,
+      "mean_turnaround_time_min": 35.48986618439782,
+      "p95_turnaround_time_min": 58.021601717567464,
+      "analyzer_utilization": 0.819264336095398,
+      "batch_fill_rate": 0.9625,
+      "batches_started": 40,
+      "batches_completed": 38,
+      "full_batches_started": 37,
+      "timeout_batches_started": 3,
+      "max_queue_length": 10,
+      "throughput_per_hour": 9.125,
+      "canceled_timeout_count": 13,
+      "stale_timeout_ignored_count": 0
+    },
+    {
+      "seed": 101,
+      "policy_name": "B_larger_batch",
+      "arrival_rate": 0.2,
+      "n_analyzers": 2,
+      "batch_capacity": 4,
+      "processing_duration": 20.0,
+      "max_batching_delay": 30.0,
+      "simulation_duration": 480.0,
+      "simulation_time_min": 480.0,
+      "total_arrivals": 79,
+      "total_completed": 72,
+      "waiting_count": 3,
+      "processing_count": 4,
+      "conservation_ok": true,
+      "samples_started": 76,
+      "mean_wait_time_min": 8.738894258738556,
+      "median_wait_time_min": 6.767070209204427,
+      "mean_turnaround_time_min": 28.268323596791333,
+      "p95_turnaround_time_min": 43.76069192403312,
+      "analyzer_utilization": 0.3905111621056554,
+      "batch_fill_rate": 1.0,
+      "batches_started": 19,
+      "batches_completed": 18,
+      "full_batches_started": 19,
+      "timeout_batches_started": 0,
+      "max_queue_length": 5,
+      "throughput_per_hour": 9.0,
+      "canceled_timeout_count": 18,
+      "stale_timeout_ignored_count": 0
+    },
+    {
+      "seed": 101,
+      "policy_name": "C_increased_capacity",
+      "arrival_rate": 0.2,
+      "n_analyzers": 3,
+      "batch_capacity": 2,
+      "processing_duration": 20.0,
+      "max_batching_delay": 10.0,
+      "simulation_duration": 480.0,
+      "simulation_time_min": 480.0,
+      "total_arrivals": 79,
+      "total_completed": 75,
+      "waiting_count": 0,
+      "processing_count": 4,
+      "conservation_ok": true,
+      "samples_started": 79,
+      "mean_wait_time_min": 3.537773537279892,
+      "median_wait_time_min": 1.9045594668836898,
+      "mean_turnaround_time_min": 23.601193617639208,
+      "p95_turnaround_time_min": 30.0,
+      "analyzer_utilization": 0.5759264378732016,
+      "batch_fill_rate": 0.9186046511627907,
+      "batches_started": 43,
+      "batches_completed": 41,
+      "full_batches_started": 36,
+      "timeout_batches_started": 7,
+      "max_queue_length": 6,
+      "throughput_per_hour": 9.375,
+      "canceled_timeout_count": 29,
+      "stale_timeout_ignored_count": 0
+    }
+  ]
+}
