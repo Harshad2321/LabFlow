@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from mesa import Agent
 
 if TYPE_CHECKING:
+    from mesa.time import Event
+
     from labflow.model import LabFlowModel
 
 
@@ -202,11 +204,14 @@ class Analyzer(Agent):
                 start_time=now,
             )
 
+        self._schedule_completion(self.processing_duration)
+
+    def _schedule_completion(self, delay: float) -> Event:
         from labflow.model import EventPriority  # noqa: PLC0415
 
-        self.model.schedule_event(
+        return self.model.schedule_event(
             self._complete_batch,
-            after=self.processing_duration,
+            after=delay,
             priority=EventPriority.COMPLETION,
         )
 
@@ -223,7 +228,7 @@ class Analyzer(Agent):
         for sample in completed_batch:
             sample.mark_completed(completion_time=now)
 
-        self.completed_busy_time += now - start_time
+        self.completed_busy_time = self.busy_time
         self.batches_completed += 1
         self.samples_completed += len(completed_batch)
 

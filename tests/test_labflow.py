@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from inspect import signature
+
+import numpy as np
 import pytest
 
 from labflow import AnalyzerState, LabFlowModel, LabFlowScenario, SampleState
@@ -244,34 +247,49 @@ def test_simultaneous_arrival_completion_and_timeout() -> None:
     assert model_full.total_completed == 8
 
 
-def test_stale_timeout_guard_and_no_duplicate_processing() -> None:
-    """Manually firing a stale timeout is ignored and samples never double-run."""
+def test_canceled_timeouts_leave_replacement_active() -> None:
+    """Canceled scheduler entries cannot start a batch or consume a new timeout."""
     model = LabFlowModel(
-        arrival_times=(0.0, 2.0, 4.0, 6.0),
+        arrival_times=(0.0, 2.0, 4.0, 9.0, 11.0),
         n_analyzers=1,
-        batch_capacity=4,
-        processing_duration=15.0,
-        max_batching_delay=20.0,
-        simulation_duration=40.0,
+        batch_capacity=2,
+        processing_duration=2.0,
+        max_batching_delay=5.0,
+        simulation_duration=20.0,
     )
-    model.run_until(1.0)
-    stale_token = model._timeout_token
-    stale_head = model._timeout_head_id
-    assert stale_head is not None
+    model.run_until(0.0)
+    first_timeout = model._timeout_event
+    assert first_timeout is not None and first_timeout.time == 5.0
 
+    model.run_until(4.0)
+    assert first_timeout.CANCELED
+    assert [kind for time, kind, _ in model.event_log if time == 4.0] == [
+        "completion",
+        "arrival",
+    ]
+    replacement = model._timeout_event
+    assert replacement is not None and replacement.time == 9.0
+
+    model.run_until(5.0)
+    assert model._timeout_event is replacement
+    assert len(model.batch_records) == 1
+
+    model.run_until(9.0)
+    assert replacement.CANCELED
     model.run_horizon()
-    # Replay the stale timeout callback explicitly.
-    model._handle_batch_timeout(stale_token, stale_head)
-    assert model.stale_timeout_ignored_count == 1
-    assert model.canceled_timeout_count >= 1
-
-    # Verify every sample appears in at most one batch and cannot be re-started.
-    seen: set[int] = set()
-    for batch in model.batch_records.values():
-        for sid in batch.sample_ids:
-            assert sid not in seen
-            seen.add(sid)
-    assert len(seen) == model.total_completed
+    assert [
+        (b.start_time, b.size, b.trigger) for b in model.batch_records.values()
+    ] == [
+        (2.0, 2, "full_batch"),
+        (9.0, 2, "full_batch"),
+        (16.0, 1, "timeout"),
+    ]
+    assert [sid for b in model.batch_records.values() for sid in b.sample_ids] == [
+        sample.unique_id for sample in model.all_samples
+    ]
+    assert model.canceled_timeout_count == 2
+    assert model.total_completed == 5
+    assert model.is_conserved
 
     with pytest.raises(RuntimeError):
         model.all_samples[0].mark_processing(
@@ -279,6 +297,28 @@ def test_stale_timeout_guard_and_no_duplicate_processing() -> None:
             batch_id=999,
             start_time=model.time,
         )
+
+
+def test_recurring_arrivals_match_seeded_exponential_workload() -> None:
+    """Both interval callback conventions preserve the Poisson arrival stream."""
+    seed = 42
+    rate = 0.25
+    horizon = 60.0
+    model = LabFlowModel(rng=seed, arrival_rate=rate, simulation_duration=horizon)
+    callback = signature(model._next_interarrival)
+    callback.bind(model)
+    callback.bind(model, 0.0)
+
+    rng = np.random.default_rng(seed)
+    expected = []
+    time = float(rng.exponential(1.0 / rate))
+    while time <= horizon:
+        expected.append(time)
+        time += float(rng.exponential(1.0 / rate))
+
+    model.run_horizon()
+    assert len(expected) > 1
+    assert [sample.arrival_time for sample in model.all_samples] == expected
 
 
 def test_conservation_and_utilization_bounds_stochastic() -> None:
