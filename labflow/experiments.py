@@ -10,11 +10,23 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from dataclasses import asdict, dataclass
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa
+from mesa.experimental.scenarios import (
+    DiskStore,
+    InMemoryStore,
+    RunConfiguration,
+    RunId,
+    Store,
+    resume_scenarios,
+    run_scenarios,
+)
 
 from labflow.model import LabFlowModel, LabFlowScenario
 
@@ -46,6 +58,51 @@ class PolicyConfig:
             max_batching_delay=self.max_batching_delay,
             simulation_duration=self.simulation_duration,
         )
+
+
+class ExperimentScenario(LabFlowScenario):
+    """A seeded policy replication with metadata saved in the store manifest."""
+
+    workload_seed: int
+    description: str
+
+
+class LabFlowRunConfiguration(RunConfiguration):
+    """Run each policy to its own horizon and persist its metrics and arrivals."""
+
+    def __init__(self) -> None:
+        super().__init__(LabFlowModel, until=1, outcomes="labflow")
+
+    def run_model(self, model: LabFlowModel) -> None:
+        model.run_horizon()
+        model.stop()
+
+    def extract_output(self, model: LabFlowModel) -> dict[str, Any]:
+        columns = {
+            name: pa.array([value], type=pa.float64() if value is None else None)
+            for name, value in model.get_metrics().items()
+            if name != "policy_name"
+        }
+        columns["arrival_stream"] = pa.array(
+            [[sample.arrival_time for sample in model.all_samples]],
+            type=pa.list_(pa.float64()),
+        )
+        table = pa.table(columns)
+        # The bundled runner accepts DataFrames. Main stores Arrow tables directly.
+        return {
+            "labflow": table
+            if hasattr(InMemoryStore, "to_arrow")
+            else table.to_pandas()
+        }
+
+
+@dataclass
+class ScenarioExperimentResult:
+    runs: list[dict[str, Any]]
+    summary: list[dict[str, Any]]
+    common_arrivals_verified: bool
+    seeds: tuple[int, ...]
+    incomplete_runs: list[dict[str, Any]]
 
 
 def default_policies(
@@ -134,18 +191,7 @@ def run_experiments(
             model.run_horizon()
             metrics = model.get_metrics()
 
-            row = {
-                "seed": seed,
-                "policy_name": policy.policy_name,
-                "arrival_rate": policy.arrival_rate,
-                "n_analyzers": policy.n_analyzers,
-                "batch_capacity": policy.batch_capacity,
-                "processing_duration": policy.processing_duration,
-                "max_batching_delay": policy.max_batching_delay,
-                "simulation_duration": policy.simulation_duration,
-                **{k: v for k, v in metrics.items() if k != "policy_name"},
-            }
-            per_run_rows.append(row)
+            per_run_rows.append(_run_row(policy, seed, metrics))
             arrivals_by_seed[seed].append(
                 tuple(s.arrival_time for s in model.all_samples)
             )
@@ -154,6 +200,20 @@ def run_experiments(
         len(set(streams)) == 1 for streams in arrivals_by_seed.values()
     )
 
+    return per_run_rows, _summarize(policies, per_run_rows), common_arrivals_verified
+
+
+def _run_row(
+    policy: PolicyConfig, seed: int, metrics: dict[str, Any]
+) -> dict[str, Any]:
+    config = asdict(policy)
+    del config["description"]
+    return {"seed": seed, **config, **metrics}
+
+
+def _summarize(
+    policies: list[PolicyConfig], per_run_rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     metric_keys = [
         "total_arrivals",
         "total_completed",
@@ -189,7 +249,139 @@ def run_experiments(
             summary["metrics"][key] = _numeric_summary([r[key] for r in policy_runs])
         summary_rows.append(summary)
 
-    return per_run_rows, summary_rows, common_arrivals_verified
+    return summary_rows
+
+
+def run_scenario_experiments(
+    policies: list[PolicyConfig] | None = None,
+    seeds: tuple[int, ...] | None = None,
+    *,
+    store_dir: str | Path | None = None,
+    workers: int = 1,
+    resume: bool = False,
+) -> ScenarioExperimentResult:
+    """Execute a fresh sweep or resume a saved Mesa DiskStore experiment."""
+    if workers < 1:
+        raise ValueError("workers must be positive")
+    if workers > 1 and store_dir is None:
+        raise ValueError("Process-pool execution requires a DiskStore directory")
+    if resume and (store_dir is None or policies is not None or seeds is not None):
+        raise ValueError(
+            "Resume requires a DiskStore and uses its saved policies and seeds"
+        )
+
+    if resume:
+        store_context = DiskStore.from_directory(store_dir, ExperimentScenario)
+    else:
+        policies = default_policies() if policies is None else policies
+        seeds = DEFAULT_SEEDS if seeds is None else seeds
+        if not policies or len({p.policy_name for p in policies}) != len(policies):
+            raise ValueError("Provide at least one policy with unique policy names")
+        if not seeds or len(set(seeds)) != len(seeds):
+            raise ValueError("Provide at least one seed with unique seed values")
+        scenarios = [
+            ExperimentScenario(
+                rng=seed,
+                workload_seed=seed,
+                scenario_id=scenario_id,
+                replication_id=replication_id,
+                **asdict(policy),
+            )
+            for scenario_id, policy in enumerate(policies)
+            for replication_id, seed in enumerate(seeds)
+        ]
+        store_context = (
+            DiskStore(store_dir)
+            if store_dir is not None
+            else nullcontext(InMemoryStore())
+        )
+
+    config = LabFlowRunConfiguration()
+    with store_context as store:
+        with (
+            ProcessPoolExecutor(max_workers=workers) if workers > 1 else nullcontext()
+        ) as pool:
+            if resume:
+                resume_scenarios(config, store, executor=pool, progress=False)
+            else:
+                run_scenarios(
+                    scenarios, config, store=store, executor=pool, progress=False
+                )
+        return _scenario_results(store)
+
+
+def _scenario_results(store: Store) -> ScenarioExperimentResult:
+    scenarios = sorted(
+        store.read_scenarios(), key=lambda s: (s.scenario_id, s.replication_id)
+    )
+    succeeded = store.succeeded()
+    outcomes = []
+    if succeeded:
+        if hasattr(store, "to_arrow"):
+            outcomes = store.to_arrow("labflow", parameters=[]).to_pylist()
+        else:
+            # The bundled Store only exposes per-run retrieval.
+            for run_id in succeeded:
+                table = pa.Table.from_pandas(store.retrieve_output(run_id)["labflow"])
+                outcomes.extend({**row, **asdict(run_id)} for row in table.to_pylist())
+    by_id = {
+        RunId(row.pop("scenario_id"), row.pop("replication_id")): row
+        for row in outcomes
+    }
+    if len(by_id) != len(outcomes) or by_id.keys() != succeeded.keys():
+        raise RuntimeError(
+            "Mesa store must return exactly one outcome per successful run"
+        )
+
+    policies = {}
+    seeds = {}
+    runs = []
+    incomplete = []
+    arrivals_by_seed = {}
+    unsucceeded = store.failed() | store.aborted() | store.pending()
+    for scenario in scenarios:
+        run_id = RunId(scenario.scenario_id, scenario.replication_id)
+        if run_id.scenario_id not in policies:
+            policies[run_id.scenario_id] = PolicyConfig(
+                **{f.name: getattr(scenario, f.name) for f in fields(PolicyConfig)}
+            )
+        policy = policies[run_id.scenario_id]
+        seeds[run_id.replication_id] = scenario.workload_seed
+        identifiers = asdict(run_id)
+        if run_id in by_id:
+            metrics = by_id[run_id]
+            stream = metrics.pop("arrival_stream")
+            arrivals_by_seed.setdefault(scenario.workload_seed, set()).add(
+                tuple(stream)
+            )
+            runs.append(
+                {**_run_row(policy, scenario.workload_seed, metrics), **identifiers}
+            )
+        else:
+            record = unsucceeded[run_id]
+            failure = record.failure
+            incomplete.append(
+                {
+                    **identifiers,
+                    "seed": scenario.workload_seed,
+                    "policy_name": policy.policy_name,
+                    "status": record.status.value,
+                    "failure": (
+                        {**asdict(failure), "origin": failure.origin.value}
+                        if failure
+                        else None
+                    ),
+                }
+            )
+
+    return ScenarioExperimentResult(
+        runs,
+        _summarize(list(policies.values()), runs),
+        not incomplete
+        and all(len(streams) == 1 for streams in arrivals_by_seed.values()),
+        tuple(seeds.values()),
+        incomplete,
+    )
 
 
 def export_results(
@@ -199,14 +391,19 @@ def export_results(
     *,
     common_arrivals_verified: bool,
     seeds: tuple[int, ...],
+    incomplete_runs: list[dict[str, Any]] | None = None,
 ) -> tuple[Path, Path]:
     """Write per-run CSV and structured JSON summary to ``output_dir``."""
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
     csv_path = out_path / "scenario_runs.csv"
-    if per_run_rows:
-        fieldnames = list(per_run_rows[0].keys())
+    if per_run_rows or incomplete_runs is not None:
+        fieldnames = (
+            list(per_run_rows[0])
+            if per_run_rows
+            else ["seed", "policy_name", "scenario_id", "replication_id"]
+        )
         with csv_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
@@ -227,6 +424,9 @@ def export_results(
         "summary": summary_rows,
         "runs": per_run_rows,
     }
+    if incomplete_runs is not None:
+        payload["expected_runs"] = len(per_run_rows) + len(incomplete_runs)
+        payload["incomplete_runs"] = incomplete_runs
     with json_path.open("w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
 
@@ -277,19 +477,59 @@ def main() -> None:
         "--seeds",
         type=int,
         nargs="+",
-        default=list(DEFAULT_SEEDS),
         help="List of fixed integer seeds.",
+    )
+    parser.add_argument(
+        "--runner",
+        choices=("manual", "mesa"),
+        default="manual",
+        help="Use the original loop or Mesa's experimental Scenario runner.",
+    )
+    parser.add_argument("--store-dir", type=Path, help="Mesa DiskStore directory.")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Use a process pool with a DiskStore when greater than one.",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume the saved Mesa sweep from --store-dir.",
     )
     args = parser.parse_args()
 
-    seeds = tuple(args.seeds)
-    per_run, summary, common_ok = run_experiments(seeds=seeds)
+    seeds = None if args.seeds is None else tuple(args.seeds)
+    incomplete = None
+    if args.runner == "mesa":
+        try:
+            result = run_scenario_experiments(
+                seeds=seeds,
+                store_dir=args.store_dir,
+                workers=args.workers,
+                resume=args.resume,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        per_run, summary, common_ok = (
+            result.runs,
+            result.summary,
+            result.common_arrivals_verified,
+        )
+        seeds = result.seeds
+        incomplete = result.incomplete_runs
+    else:
+        if args.store_dir is not None or args.workers != 1 or args.resume:
+            parser.error("--store-dir, --workers and --resume require --runner mesa")
+        seeds = DEFAULT_SEEDS if seeds is None else seeds
+        per_run, summary, common_ok = run_experiments(seeds=seeds)
     csv_path, json_path = export_results(
         args.output_dir,
         per_run,
         summary,
         common_arrivals_verified=common_ok,
         seeds=seeds,
+        incomplete_runs=incomplete,
     )
 
     print(f"Executed {len(per_run)} runs across {len(seeds)} seeds.")
@@ -304,6 +544,11 @@ def main() -> None:
     print()
     print(f"Exported CSV : {csv_path}")
     print(f"Exported JSON: {json_path}")
+    if incomplete:
+        print(
+            f"{len(incomplete)} runs are incomplete. See incomplete_runs in the JSON export."
+        )
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -50,7 +50,7 @@ class BatchRecord:
     sample_ids: tuple[int, ...]
     capacity: int
     start_time: float
-    trigger: str  # "full_batch" or "timeout"
+    trigger: str
     completion_time: float | None = None
 
     @property
@@ -214,7 +214,8 @@ class LabFlowModel(Model):
 
         super().__init__(scenario=scenario)
 
-        # Pure discrete-event simulation: disable Mesa's default 1-unit step().
+        # Both tested Mesa builds schedule step() even when it is inherited.
+        # Mesa discussion #4977 tracks a public lifecycle alternative.
         self._default_schedule.cancel()
 
         # Core state structures.
@@ -225,12 +226,9 @@ class LabFlowModel(Model):
         self.event_log: list[tuple[float, str, str]] = []
         self._next_batch_id: int = 1
 
-        # Timeout event management (cancellation + generation token guard).
+        # The pending timeout belongs to the current FIFO head.
         self._timeout_event: Event | None = None
-        self._timeout_token: int = 0
-        self._timeout_head_id: int | None = None
         self.canceled_timeout_count: int = 0
-        self.stale_timeout_ignored_count: int = 0
 
         # Track peak queue length and exact event-driven timeline.
         self.max_queue_length: int = 0
@@ -238,12 +236,7 @@ class LabFlowModel(Model):
 
         # Create parallel analyzer agents in deterministic order.
         self.analyzers: list[Analyzer] = [
-            Analyzer(
-                self,
-                label=f"A{idx}",
-                batch_capacity=self.scenario.batch_capacity,
-                processing_duration=self.scenario.processing_duration,
-            )
+            self._make_analyzer(f"A{idx}")
             for idx in range(1, self.scenario.n_analyzers + 1)
         ]
 
@@ -269,8 +262,23 @@ class LabFlowModel(Model):
                 priority=EventPriority.ARRIVAL,
             )
 
-    def _next_interarrival(self, model: LabFlowModel) -> float:
-        """Draw the next exponential inter-arrival time from ``model.rng``."""
+    def _make_analyzer(self, label: str) -> Analyzer:
+        return Analyzer(
+            self,
+            label=label,
+            batch_capacity=self.scenario.batch_capacity,
+            processing_duration=self.scenario.processing_duration,
+        )
+
+    def _next_interarrival(
+        self, model: LabFlowModel, time: float | None = None
+    ) -> float:
+        """Draw the next interval at a constant rate per minute.
+
+        Mesa main supplies ``time`` as of PR #5292. The bundled scheduler
+        passes only ``model``. A constant arrival rate uses the same draw at
+        every time.
+        """
         return float(model.rng.exponential(1.0 / model.scenario.arrival_rate))
 
     def _handle_arrival(self) -> None:
@@ -326,31 +334,26 @@ class LabFlowModel(Model):
         return None
 
     def _cancel_timeout(self) -> None:
-        """Cancel any active batch timeout event and invalidate its token."""
+        """Cancel any active batch timeout with Mesa's event handle."""
         if self._timeout_event is not None:
-            if not self._timeout_event.CANCELED:
-                self._timeout_event.cancel()
-                self.canceled_timeout_count += 1
+            self._timeout_event.cancel()
+            self.canceled_timeout_count += 1
             self._timeout_event = None
-            self._timeout_head_id = None
-        self._timeout_token += 1
 
     def _ensure_timeout_for_head(self) -> None:
         """Ensure a single active timeout event exists for the oldest waiter.
 
-        If an analyzer is busy, the timeout is still scheduled only when an
-        analyzer is idle OR when an analyzer becomes idle later (via
-        ``_try_dispatch``), keeping the event queue free of redundant wakeups.
+        A pending timeout can be reused until its head leaves the queue.
+        Full-batch dispatch cancels the timeout before popping the head.
         """
-        if not self.queue:
-            self._cancel_timeout()
-            return
-
-        if self._find_idle_analyzer() is None:
+        if not self.queue or self._find_idle_analyzer() is None:
             # No analyzer can start a partial batch right now. When one frees
             # up, _try_dispatch() will schedule an immediate LOW-priority check
             # if the head sample has reached or passed max_batching_delay.
             self._cancel_timeout()
+            return
+
+        if self._timeout_event is not None:
             return
 
         head = self.queue[0]
@@ -359,23 +362,10 @@ class LabFlowModel(Model):
             head.arrival_time + float(self.scenario.max_batching_delay),
         )
 
-        # Keep existing timeout if it already matches the current head and time.
-        if (
-            self._timeout_event is not None
-            and not self._timeout_event.CANCELED
-            and self._timeout_head_id == head.unique_id
-            and self._timeout_event.time == due_time
-        ):
-            return
-
-        self._cancel_timeout()
-        token = self._timeout_token
-        self._timeout_head_id = head.unique_id
         self._timeout_event = self.schedule_event(
             self._handle_batch_timeout,
             at=due_time,
             priority=EventPriority.TIMEOUT,
-            function_args=[token, head.unique_id],
         )
 
     def _dispatch_batch(self, analyzer: Analyzer, *, trigger: str) -> None:
@@ -416,41 +406,13 @@ class LabFlowModel(Model):
 
         self._ensure_timeout_for_head()
 
-    def _handle_batch_timeout(self, token: int, expected_head_id: int) -> None:
-        """Start a partial batch when the oldest waiting sample times out.
-
-        Guards against stale timeouts using both native cancellation and a
-        monotonic generation token.
-        """
-        if token != self._timeout_token:
-            self.stale_timeout_ignored_count += 1
-            return
-
-        # Consume the active timeout handle.
+    def _handle_batch_timeout(self) -> None:
+        """Consume the timeout and start the partial batch."""
         self._timeout_event = None
-        self._timeout_head_id = None
-        self._timeout_token += 1
-
-        if not self.queue or self.queue[0].unique_id != expected_head_id:
-            self.stale_timeout_ignored_count += 1
-            self._ensure_timeout_for_head()
-            return
-
         analyzer = self._find_idle_analyzer()
         if analyzer is None:
-            return
-
-        head = self.queue[0]
-        if self.time + 1e-12 < head.arrival_time + self.scenario.max_batching_delay:
-            self._ensure_timeout_for_head()
-            return
-
-        trigger = (
-            "full_batch"
-            if len(self.queue) >= self.scenario.batch_capacity
-            else "timeout"
-        )
-        self._dispatch_batch(analyzer, trigger=trigger)
+            raise RuntimeError("A pending batch timeout requires an idle analyzer.")
+        self._dispatch_batch(analyzer, trigger="timeout")
         self._try_dispatch()
         self._record_timeline()
 
@@ -615,7 +577,8 @@ class LabFlowModel(Model):
             "max_queue_length": self.max_queue_length,
             "throughput_per_hour": self.throughput_per_hour,
             "canceled_timeout_count": self.canceled_timeout_count,
-            "stale_timeout_ignored_count": self.stale_timeout_ignored_count,
+            # Keep the existing export column for readers of the baseline schema.
+            "stale_timeout_ignored_count": 0,
         }
 
 
